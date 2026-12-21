@@ -1545,6 +1545,19 @@ def _copy_resolved(levels, sources, depth, address, end, output):
         address = chunk_end
 
 
+def _append_merged_entry(entries, entry):
+    prev = entries[-1]
+    flags = entry.get('flags', 0)
+    if flags & PE_PRESENT and prev.get('flags') == flags:
+        prev_pages = _get_nr_pages(prev)
+        nr_pages = prev_pages + _get_nr_pages(entry)
+        if (prev['vaddr'] + prev_pages * PAGE_SIZE == entry['vaddr'] and
+                nr_pages <= UINT32_MAX):
+            prev['nr_pages'] = prev['compat_nr_pages'] = nr_pages
+            return
+    entries.append(entry)
+
+
 def _merge_pagemap(chain, pagemap_name, output_dir):
     levels = []
     for directory in chain:
@@ -1568,7 +1581,7 @@ def _merge_pagemap(chain, pagemap_name, output_dir):
                 start = entry['vaddr']
                 end = start + _get_nr_pages(entry) * PAGE_SIZE
                 _copy_resolved(levels, sources, 0, start, end, output)
-            merged_entries.append(merged)
+            _append_merged_entry(merged_entries, merged)
         output.flush()
         os.fsync(output.fileno())
 

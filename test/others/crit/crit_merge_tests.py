@@ -11,6 +11,7 @@ from crit import __main__ as crit_main
 
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 PE_PARENT = 1 << 0
+PE_LAZY = 1 << 1
 PE_PRESENT = 1 << 2
 BASE = 0x100000
 
@@ -87,10 +88,37 @@ def test_parent_pages_are_inlined():
 
         assert status == 0, stderr
         entries, payload = merged_images(out)
-        assert [e["flags"] for e in entries] == [PE_PRESENT, PE_PRESENT]
+        assert entries == [entry(0, 3, PE_PRESENT)]
         assert payload == page(0x5A) + page(0x42) + page(0x43)
         assert not os.path.lexists(os.path.join(out, "parent"))
         assert read_bytes(os.path.join(out, "core-1.img")) == b"core"
+
+
+def test_coalesce_only_contiguous_pages_with_matching_flags():
+    with tempfile.TemporaryDirectory(dir=".") as root:
+        source, out = (os.path.join(root, n) for n in ("1", "out"))
+        lazy = PE_PRESENT | PE_LAZY
+        legacy = {"vaddr": BASE, "compat_nr_pages": 2}
+        payload = b"".join(page(i) for i in range(7))
+        snapshot(source, [legacy, entry(2, 1, PE_PRESENT), entry(3, 1, PE_PRESENT),
+                          entry(5, 1, PE_PRESENT), entry(6, 1, lazy), entry(7, 1, lazy)],
+                 payload)
+
+        status, stderr = merge(source, out)
+
+        assert status == 0, stderr
+        entries, data = merged_images(out)
+        assert entries == [entry(0, 4, PE_PRESENT), entry(5, 1, PE_PRESENT),
+                           entry(6, 2, lazy)]
+        assert data == payload
+
+
+def test_coalescing_respects_compat_page_limit():
+    limit = (1 << 32) - 1
+    entries = [{"pages_id": 1}, entry(0, limit - 1, PE_PRESENT)]
+    crit_main._append_merged_entry(entries, entry(limit - 1, 1, PE_PRESENT))
+    crit_main._append_merged_entry(entries, entry(limit, 1, PE_PRESENT))
+    assert entries[1:] == [entry(0, limit, PE_PRESENT), entry(limit, 1, PE_PRESENT)]
 
 
 def test_parent_references_are_followed_recursively():
@@ -165,6 +193,8 @@ def test_existing_output_is_rejected():
 
 def main():
     test_parent_pages_are_inlined()
+    test_coalesce_only_contiguous_pages_with_matching_flags()
+    test_coalescing_respects_compat_page_limit()
     test_parent_references_are_followed_recursively()
     test_parent_cycle_is_rejected()
     test_missing_parent_range_leaves_no_output()

@@ -74,12 +74,14 @@ Positional Arguments
     against its chain of parent directories and write a standalone copy of
     it into the new directory 'OUT'. Every pagemap entry whose pages live in
     a parent snapshot is rewritten as a present entry and its pages are
-    copied into the new *pages-*.img*; all other images are copied
-    unchanged and no *parent* link is created. The source chain is never
-    modified. The output is assembled in a temporary directory next to
-    'OUT' and renamed into place only after all images are written. Chains
-    with compressed or lazy pages are rejected, as are parent links that
-    form a cycle.
+    copied into the new *pages-*.img*. Contiguous present ranges with
+    identical flags are coalesced into a single pagemap entry when the
+    combined page count fits in the 32-bit compatibility field. All other
+    images are copied unchanged and no *parent* link is created. The source
+    chain is never modified. The output is assembled in a temporary directory
+    next to 'OUT' and renamed into place only after all images are written.
+    Chains with compressed pages, lazy pages without local data, or cycles
+    in the parent links are rejected.
 
 Both transformations preserve the ownership, permissions, ACLs, security
 labels, and other extended attributes of rewritten images. All output is
